@@ -14,7 +14,7 @@ struct BarItem {
     var ax: AXUIElement?
     var indexInApp = 0            // 0 = the app's right-most icon
     var pinned = false            // Clock, Control Centre: macOS keeps them at the right end
-    var mine: Bool { pid == getpid() }
+    var mine: Bool { pid == getpid() || (bundleID != nil && bundleID == Bundle.main.bundleIdentifier) }
 
     var id: String {
         let who = bundleID ?? app

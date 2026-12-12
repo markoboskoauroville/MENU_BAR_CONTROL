@@ -27,7 +27,7 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
         guard let p = shared else { return }
         if !p.applying { p.dirty = false; p.reload() }
         p.refreshPerms(); p.refreshLogin()
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         p.window.makeKeyAndOrderFront(nil)
         p.timer?.invalidate()
         p.timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in p.tick() }
@@ -58,12 +58,12 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
         build(srLine, words: "Pictures of the icons need Screen Recording; until then each row shows its app's icon.",
               button: "OPEN SETTINGS", action: #selector(askSR))
 
-        let col = NSTableColumn(identifier: .init("row")); col.resizingMask = .autoresizingMask; col.width = 580
+        let col = NSTableColumn(identifier: .init("row")); col.resizingMask = .autoresizingMask; col.width = 400
         table.addTableColumn(col)
         table.headerView = nil
         table.rowHeight = 36
         table.intercellSpacing = NSSize(width: 0, height: 2)
-        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.dataSource = self; table.delegate = self
         table.registerForDraggedTypes([dragType])
         table.draggingDestinationFeedbackStyle = .gap
@@ -133,6 +133,7 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
         for it in rows { if let p = Bar.picture(it) { pics[it.windowID] = p } }
         pictures = pics
         table.reloadData()
+        table.sizeLastColumnToFit()     // the one column is exactly as wide as the list: nothing cut at the right
     }
     func tick() {
         guard window.isVisible else { timer?.invalidate(); timer = nil; return }
@@ -181,6 +182,7 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
     }
 
     func windowWillClose(_ n: Notification) { timer?.invalidate(); timer = nil }
+    func windowDidResize(_ n: Notification) { table.sizeLastColumnToFit() }
 
     func numberOfRows(in t: NSTableView) -> Int { rows.count }
     func tableView(_ t: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { HoverRowView() }

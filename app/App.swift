@@ -1,6 +1,6 @@
 import AppKit
 
-let VERSION = 1
+let VERSION = 2
 let APP_NAME = "Menu Bar Control (Mantra)"
 let AUTOSAVE = "menubarcontrol"          // "NSStatusItem Preferred Position menubarcontrol" in our own defaults
 let RIGHT_MOST: Double = -1              // lower = further right; -1 measured 12.12.2026: right of every value 0 and up
