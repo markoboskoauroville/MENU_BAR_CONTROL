@@ -56,6 +56,21 @@ enum Mover {
         usleep(60_000)
     }
 
+    static func onActiveBar(_ w: CGWindowID, _ t: CGWindowID) -> (CGWindowID, CGWindowID)? {
+        guard let f = Bar.frame(of: w) else { return nil }
+        if Bar.isActiveBar(at: f) { return (w, t) }
+        DispatchQueue.main.sync {
+            NSApp.activate(ignoringOtherApps: true)
+            if let win = Panel.shared?.window, win.isVisible { win.makeKeyAndOrderFront(nil) }
+        }
+        for _ in 0..<30 { usleep(50_000); if Bar.isActiveBar(at: f) { return (w, t) } }
+        if let top = Bar.activeBarTop(), let w2 = Bar.copy(of: w, onBarAt: top), let t2 = Bar.copy(of: t, onBarAt: top) {
+            return (w2, t2)
+        }
+        return nil
+    }
+    static let notActive = "its menu bar is not the active one (click once on that screen, then try again)"
+
     static func waitSettled(_ w: CGWindowID) {
         var last = Bar.frame(of: w)
         var still = 0
@@ -91,10 +106,14 @@ enum Mover {
                     log("The mouse or a key is in use, so I stopped after \(moves) moves. Press APPLY again when your hand is off.")
                     return false
                 }
-                let x = attempt == 2 ? t.minX - f.width / 2 : t.minX - 1
-                commandDrag(from: CGPoint(x: f.midX, y: f.midY), to: CGPoint(x: x, y: t.midY))
+                guard let pair = onActiveBar(w, leftOf), let df = Bar.frame(of: pair.0), let dtf = Bar.frame(of: pair.1) else {
+                    log("Stopped after \(moves) moves: \(notActive).")
+                    return false
+                }
+                let x = attempt == 2 ? dtf.minX - df.width / 2 : dtf.minX - 1
+                commandDrag(from: CGPoint(x: df.midX, y: df.midY), to: CGPoint(x: x, y: dtf.midY))
                 moves += 1
-                waitSettled(w)
+                waitSettled(pair.0); waitSettled(w)
             }
             if !ok, let f = Bar.frame(of: w), let t = Bar.frame(of: leftOf), abs(f.maxX - t.minX) <= 2 { ok = true }
             if !ok { failed.append(name[w] ?? "?") }
@@ -118,12 +137,15 @@ enum Mover {
         }
         for attempt in 1...3 {
             if inPlace() { return nil }
-            guard let f = Bar.frame(of: w), let g = Bar.frame(of: t) else { return "the icon is gone" }
             if !waitQuiet() { return "the mouse or a key was in use" }
+            guard let pair = onActiveBar(w, t) else { return notActive }
+            let dw = pair.0
+            guard let f = Bar.frame(of: dw), let g = Bar.frame(of: pair.1) else { return "the icon is gone" }
             let x: CGFloat
             if rightOf { x = attempt == 2 ? g.maxX - f.width / 2 : g.maxX + 1 }
             else { x = attempt == 2 ? g.minX + f.width / 2 : g.minX - 1 }
             commandDrag(from: CGPoint(x: f.midX, y: f.midY), to: CGPoint(x: x, y: g.midY))
+            waitSettled(dw)
             waitSettled(w)
         }
         return inPlace() ? nil : "macOS did not move it"

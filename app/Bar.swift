@@ -146,6 +146,41 @@ enum Bar {
         return CGRect(dictionaryRepresentation: bd as CFDictionary)
     }
 
+
+    static func barWindows(at f: CGRect) -> [(id: CGWindowID, pid: pid_t, frame: CGRect, named: Bool)] {
+        let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        var out: [(id: CGWindowID, pid: pid_t, frame: CGRect, named: Bool)] = []
+        for w in list {
+            guard (w[kCGWindowLayer as String] as? Int) == statusLayer,
+                  let bd = w[kCGWindowBounds as String] as? NSDictionary,
+                  let r = CGRect(dictionaryRepresentation: bd as CFDictionary), r.width > 0, r.height <= 60,
+                  abs(r.minY - f.minY) < 1,
+                  let pid = w[kCGWindowOwnerPID as String] as? pid_t,
+                  let num = w[kCGWindowNumber as String] as? Int else { continue }
+            out.append((CGWindowID(num), pid, r, !((w[kCGWindowName as String] as? String) ?? "").isEmpty))
+        }
+        return out.sorted { $0.frame.minX > $1.frame.minX }
+    }
+    static func isActiveBar(at f: CGRect) -> Bool {
+        guard Perm.screenRecording else { return true }
+        return barWindows(at: f).contains { $0.named }
+    }
+    static func activeBarTop() -> CGRect? {
+        for s in NSScreen.screens {
+            let r = cgRect(s)
+            if barWindows(at: r).contains(where: { $0.named }) { return r }
+        }
+        return nil
+    }
+    static func copy(of w: CGWindowID, onBarAt top: CGRect) -> CGWindowID? {
+        guard let f = frame(of: w) else { return nil }
+        let here = barWindows(at: f)
+        guard let me = here.first(where: { $0.id == w }) else { return nil }
+        let rank = here.filter { $0.pid == me.pid && $0.frame.minX > me.frame.minX }.count
+        let there = barWindows(at: top).filter { $0.pid == me.pid }
+        return rank < there.count ? there[rank].id : nil
+    }
+
     static func printBar() {
         let r = read()
         print("MENU BAR on \(r.screenName), right to left (\(r.items.count) icons); Accessibility \(Perm.accessibility ? "yes" : "no"), Screen Recording \(Perm.screenRecording ? "yes" : "no")")
