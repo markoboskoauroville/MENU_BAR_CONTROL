@@ -1,6 +1,6 @@
 import AppKit
 
-let VERSION = 2
+let VERSION = 3
 let APP_NAME = "Menu Bar Control (Mantra)"
 let AUTOSAVE = "menubarcontrol"          // "NSStatusItem Preferred Position menubarcontrol" in our own defaults
 let RIGHT_MOST: Double = -1              // lower = further right; -1 measured 12.12.2026: right of every value 0 and up
@@ -29,17 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             b.toolTip = APP_NAME
             b.target = self
             b.action = #selector(clicked)
-            b.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            b.sendAction(on: [.leftMouseDown, .rightMouseDown])   // v3: opens at the press, nothing in between
             b.setAccessibilityLabel(APP_NAME)
-        }
-        HoverCard.attach(to: item) {
-            let n = Bar.read().items.count
-            let ax = Perm.accessibility
-            return HoverCard.Content(
-                name: APP_NAME, what: "Orders and opens the icons of the menu bar",
-                state: ax ? "READY" : "NEEDS ACCESS", stateColor: ax ? .systemGreen : .systemOrange,
-                lines: ["\(n) icons in the menu bar", "Starts with the Mac: " + (Login.isOn ? "ON" : (Login.wanted ? "waiting for approval" : "OFF")),
-                        ax ? "Click: the list, drag, APPLY" : "Accessibility is not allowed yet"])
         }
         Login.applyAtStart()
         if CommandLine.arguments.contains("--open") { Panel.show() }
@@ -47,7 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func clicked() {
-        if NSApp.currentEvent?.type == .rightMouseUp {
+        let e = NSApp.currentEvent
+        if e?.type == .rightMouseDown || e?.modifierFlags.contains(.control) == true {
             let m = NSMenu()
             m.addItem(withTitle: "Open the menu bar list", action: #selector(openPanel), keyEquivalent: "").target = self
             m.addItem(.separator())
@@ -61,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.button?.performClick(nil)
             item.menu = nil
         } else {
-            Panel.toggle()
+            Panel.toggle(at: NSEvent.mouseLocation)
         }
     }
     @objc func openPanel() { Panel.show() }

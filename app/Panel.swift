@@ -8,6 +8,7 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
     var pictures: [CGWindowID: NSImage] = [:]
     var screenName = ""
     let status = NSTextField(wrappingLabelWithString: "")
+    let state = NSTextField(wrappingLabelWithString: "")      // v3: the state that was the hover card
     let axLine = NSStackView()
     let srLine = NSStackView()
     let loginSwitch = NSSwitch()
@@ -19,16 +20,19 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
     var applying = false
     let dragType = NSPasteboard.PasteboardType("community.auroville.menubarcontrol.row")
 
-    static func toggle() {
-        if let p = shared, p.window.isVisible, NSApp.isActive { p.window.orderOut(nil) } else { show() }
+    static func toggle(at click: NSPoint) {
+        if let p = shared, p.window.isVisible, p.window.occlusionState.contains(.visible) { p.window.orderOut(nil); return }
+        show(at: click)
     }
-    static func show() {
+    static func show(at click: NSPoint? = nil) {
         if shared == nil { shared = Panel() }
         guard let p = shared else { return }
+        if let c = click { p.place(under: c) }
         if !p.applying { p.dirty = false; p.reload() }
         p.refreshPerms(); p.refreshLogin()
         NSApp.activate()
         p.window.makeKeyAndOrderFront(nil)
+        p.window.orderFrontRegardless()
         p.timer?.invalidate()
         p.timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in p.tick() }
     }
@@ -52,6 +56,7 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
         ver.setContentHuggingPriority(.required, for: .horizontal)
         ver.setContentCompressionResistancePriority(.required, for: .horizontal)
         let top = NSStackView(views: [head, ver]); top.orientation = .horizontal; top.alignment = .top
+        state.font = .systemFont(ofSize: 12, weight: .medium)
 
         build(axLine, words: "Needs Accessibility: open System Settings. Without it the icons cannot be moved or opened.",
               button: "OPEN SETTINGS", action: #selector(askAX))
@@ -95,7 +100,7 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
         let footer = NSTextField(labelWithString: "\u{00A9} 2026 Mantra Production")
         footer.font = .systemFont(ofSize: 11); footer.textColor = .tertiaryLabelColor; footer.alignment = .center
 
-        let stack = NSStackView(views: [top, axLine, srLine, scroll, actions, status, hairline(), loginRow, hairline(), quitRow, footer])
+        let stack = NSStackView(views: [top, state, axLine, srLine, scroll, actions, status, hairline(), loginRow, hairline(), quitRow, footer])
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 10
         stack.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 12, right: 16)
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -104,11 +109,21 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
             stack.leadingAnchor.constraint(equalTo: v.leadingAnchor), stack.trailingAnchor.constraint(equalTo: v.trailingAnchor),
             stack.topAnchor.constraint(equalTo: v.topAnchor), stack.bottomAnchor.constraint(equalTo: v.bottomAnchor),
         ])
-        for w in [top, axLine, srLine, scroll, actions, status, loginRow, quitRow, footer] as [NSView] {
+        for w in [top, state, axLine, srLine, scroll, actions, status, loginRow, quitRow, footer] as [NSView] {
             w.leadingAnchor.constraint(equalTo: stack.leadingAnchor, constant: 16).isActive = true
             w.trailingAnchor.constraint(equalTo: stack.trailingAnchor, constant: -16).isActive = true
         }
         scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
+    }
+
+    func place(under c: NSPoint) {
+        guard let scr = NSScreen.screens.first(where: { NSMouseInRect(c, $0.frame, false) }) ?? NSScreen.main else { return }
+        let vis = scr.visibleFrame
+        var f = window.frame
+        f.size.width = min(f.width, vis.width); f.size.height = min(f.height, vis.height)
+        f.origin.x = min(max(c.x + 20 - f.width, vis.minX), vis.maxX - f.width)
+        f.origin.y = vis.maxY - f.height
+        window.setFrame(f, display: false)
     }
 
     func build(_ line: NSStackView, words: String, button: String, action: Selector) {
@@ -134,6 +149,7 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
         pictures = pics
         table.reloadData()
         table.sizeLastColumnToFit()     // the one column is exactly as wide as the list: nothing cut at the right
+        refreshState()
     }
     func tick() {
         guard window.isVisible else { timer?.invalidate(); timer = nil; return }
@@ -145,10 +161,20 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
         srLine.isHidden = Perm.screenRecording
         applyButton.isEnabled = Perm.accessibility && !applying
     }
+    func refreshState() {
+        let ax = Perm.accessibility, sr = Perm.screenRecording
+        let words = ["\(rows.count) icons on \(screenName)",
+                     "Accessibility " + (ax ? "allowed" : "not allowed yet"),
+                     "Screen Recording " + (sr ? "allowed" : "not allowed yet"),
+                     "starts with the Mac: " + (Login.isOn ? "ON" : (Login.wanted ? "waiting for approval" : "OFF"))]
+        state.stringValue = (ax ? "READY" : "NEEDS ACCESS") + "  \u{00B7}  " + words.joined(separator: "  \u{00B7}  ")
+        state.textColor = ax ? .systemGreen : .systemOrange
+    }
     func refreshLogin() {
         loginSwitch.state = Login.wanted ? .on : .off
         loginWords.stringValue = Login.words
         loginApprove.isHidden = Login.status != .requiresApproval
+        refreshState()
     }
 
     @objc func readAgain() { dirty = false; reload(); status.stringValue = "Read again: \(rows.count) icons on \(screenName)." }
