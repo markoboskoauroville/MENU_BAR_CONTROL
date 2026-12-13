@@ -110,6 +110,25 @@ enum Mover {
         return false
     }
 
+    static func moveOne(_ w: CGWindowID, next t: CGWindowID, rightOf: Bool) -> String? {
+        guard Perm.accessibility else { return "needs Accessibility" }
+        func inPlace() -> Bool {
+            guard let f = Bar.frame(of: w), let g = Bar.frame(of: t) else { return false }
+            return rightOf ? abs(f.minX - g.maxX) <= 2 : abs(f.maxX - g.minX) <= 2
+        }
+        for attempt in 1...3 {
+            if inPlace() { return nil }
+            guard let f = Bar.frame(of: w), let g = Bar.frame(of: t) else { return "the icon is gone" }
+            if !waitQuiet() { return "the mouse or a key was in use" }
+            let x: CGFloat
+            if rightOf { x = attempt == 2 ? g.maxX - f.width / 2 : g.maxX + 1 }
+            else { x = attempt == 2 ? g.minX + f.width / 2 : g.minX - 1 }
+            commandDrag(from: CGPoint(x: f.midX, y: f.midY), to: CGPoint(x: x, y: g.midY))
+            waitSettled(w)
+        }
+        return inPlace() ? nil : "macOS did not move it"
+    }
+
     static func activate(_ it: BarItem) {
         if let el = it.ax, AXUIElementPerformAction(el, kAXPressAction as CFString) == .success { return }
         guard Perm.accessibility else { return }

@@ -18,6 +18,7 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
     var timer: Timer?
     var dirty = false          // he dragged rows since the last read: the live refresh waits
     var applying = false
+    var results: [CGWindowID: (ok: Bool, words: String, until: Date)] = [:]   // v4: "moved" / "failed" on the row for 8 s
     let dragType = NSPasteboard.PasteboardType("community.auroville.menubarcontrol.row")
 
     static func toggle(at click: NSPoint) {
@@ -49,7 +50,7 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
         _ = window.setFrameAutosaveName("MenuBarControlWindow")
         let v = window.contentView!
 
-        let head = NSTextField(wrappingLabelWithString: "Your menu bar, right to left. Drag a row to a new place, then APPLY. Click a row to open that icon's menu.")
+        let head = NSTextField(wrappingLabelWithString: "Your menu bar, right to left. \u{25B2} \u{25BC} move an icon one place at once; or drag rows, then APPLY. Click a row to open that icon's menu.")
         head.font = .systemFont(ofSize: 12); head.textColor = .secondaryLabelColor
         let ver = NSTextField(labelWithString: "v\(VERSION)")
         ver.font = .monospacedSystemFont(ofSize: 11, weight: .regular); ver.textColor = .tertiaryLabelColor
@@ -198,6 +199,9 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
         }
     }
     @objc func rowClicked() {
+        if let e = NSApp.currentEvent, let cv = window.contentView,
+           let hit = cv.hitTest(cv.convert(e.locationInWindow, from: nil)),
+           hit is NSButton || hit.superview is NSButton { return }
         let r = table.clickedRow
         guard r >= 0, r < rows.count, !applying else { return }
         let it = rows[r]
@@ -205,6 +209,32 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
         guard Perm.accessibility else { status.stringValue = "Needs Accessibility to open \(it.app)'s menu."; return }
         status.stringValue = "Opening \(it.app)\(it.detail.isEmpty ? "" : " · " + it.detail)."
         DispatchQueue.global(qos: .userInitiated).async { Mover.activate(it) }
+    }
+
+    @objc func arrowUp(_ b: NSButton) { step(b.tag, up: true) }
+    @objc func arrowDown(_ b: NSButton) { step(b.tag, up: false) }
+
+    func step(_ r: Int, up: Bool) {
+        let first = rows.firstIndex { $0.movable } ?? rows.count
+        let to = up ? r - 1 : r + 1
+        guard !applying, r < rows.count, rows[r].movable, to >= first, to < rows.count else { return }
+        guard Perm.accessibility else { status.stringValue = "Needs Accessibility: open System Settings (the button above)."; return }
+        let it = rows[r], other = rows[to]
+        rows.swapAt(r, to)
+        applying = true; refreshPerms()
+        table.reloadData()
+        status.stringValue = "Moving \(it.app) one place \(up ? "up" : "down")…"
+        DispatchQueue.global(qos: .userInitiated).async {
+            let why = Mover.moveOne(it.windowID, next: other.windowID, rightOf: up)
+            DispatchQueue.main.async {
+                self.applying = false
+                self.results[it.windowID] = (why == nil, why == nil ? "moved" : "failed: " + why!, Date().addingTimeInterval(8))
+                self.status.stringValue = why == nil ? "\(it.app) moved one place \(up ? "up" : "down") in the menu bar."
+                                                     : "\(it.app) did not move: \(why!). The list shows the bar as it is."
+                self.dirty = false
+                self.reload(); self.refreshPerms()
+            }
+        }
     }
 
     func windowWillClose(_ n: Notification) { timer?.invalidate(); timer = nil }
@@ -229,19 +259,32 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
         what.font = .systemFont(ofSize: 11); what.textColor = .secondaryLabelColor; what.lineBreakMode = .byTruncatingTail
         let words = NSStackView(views: [name, what]); words.orientation = .vertical; words.alignment = .leading; words.spacing = 0
         words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let tagText = it.pinned ? "macOS keeps it here" : (it.mine ? "this app · always right-most" : "drag to move")
+        var tagText = it.pinned ? "macOS keeps it here" : (it.mine ? "this app · always right-most" : "drag or arrows")
+        var tagColor: NSColor = it.movable ? .tertiaryLabelColor : .secondaryLabelColor
+        if let r = results[it.windowID], Date() < r.until {
+            tagText = r.words; tagColor = r.ok ? .systemGreen : .systemOrange
+        }
         let tag = NSTextField(labelWithString: tagText)
-        tag.font = .systemFont(ofSize: 11); tag.textColor = it.movable ? .tertiaryLabelColor : .secondaryLabelColor
+        tag.font = .systemFont(ofSize: 11); tag.textColor = tagColor
         tag.setContentCompressionResistancePriority(.required, for: .horizontal)
         let x = NSTextField(labelWithString: String(format: "x %.0f", it.frame.minX))
         x.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular); x.textColor = .tertiaryLabelColor
         x.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let s = NSStackView(views: [n, pic, words, NSView(), tag, x])
+        let first = rows.firstIndex { $0.movable } ?? rows.count
+        let up = HoverButton("\u{25B2}", target: self, action: #selector(arrowUp(_:)))
+        let down = HoverButton("\u{25BC}", target: self, action: #selector(arrowDown(_:)))
+        for (b, ok, word) in [(up, it.movable && row > first, "up"), (down, it.movable && row < rows.count - 1, "down")] {
+            b.tag = row
+            b.isEnabled = ok && !applying
+            b.isHidden = !it.movable
+            b.setAccessibilityLabel("Move \(it.app) one place \(word)")
+            b.widthAnchor.constraint(equalToConstant: 34).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        }
+        let s = NSStackView(views: [n, pic, words, NSView(), tag, x, up, down])
         s.orientation = .horizontal; s.alignment = .centerY; s.spacing = 10
+        s.setCustomSpacing(4, after: up)
         s.edgeInsets = NSEdgeInsets(top: 0, left: 4, bottom: 0, right: 10)
-        s.setAccessibilityElement(true)
-        s.setAccessibilityRole(.button)
-        s.setAccessibilityLabel("\(row + 1). \(it.app) \(it.detail)")
         return s
     }
     func tableView(_ t: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
