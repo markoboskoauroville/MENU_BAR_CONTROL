@@ -1,6 +1,6 @@
 import AppKit
 
-let VERSION = 5
+let VERSION = 6
 let APP_NAME = "Menu Bar Control (Mantra)"
 let AUTOSAVE = "menubarcontrol"          // "NSStatusItem Preferred Position menubarcontrol" in our own defaults
 let RIGHT_MOST: Double = -1              // lower = further right; -1 measured 12.12.2026: right of every value 0 and up
@@ -63,14 +63,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     static func threeLines() -> NSImage {
         let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-            NSColor.black.setFill()
+            NSColor(srgbRed: 0xe8/255.0, green: 0xa0/255.0, blue: 0x7a/255.0, alpha: 1).setFill()
             for i in 0..<3 {
                 let r = NSRect(x: 4 + CGFloat(i) * 4, y: 3, width: 2, height: 12)
                 NSBezierPath(roundedRect: r, xRadius: 1, yRadius: 1).fill()
             }
             return true
         }
-        img.isTemplate = true
+        img.isTemplate = false
         img.accessibilityDescription = APP_NAME
         return img
     }
