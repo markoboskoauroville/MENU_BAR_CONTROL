@@ -52,8 +52,10 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
 
         let head = NSTextField(wrappingLabelWithString: "Your menu bar, right to left. \u{25B2} \u{25BC} move an icon one place at once; or drag rows, then APPLY. Click a row to open that icon's menu.")
         head.font = .systemFont(ofSize: 12); head.textColor = .secondaryLabelColor
-        let ver = NSTextField(labelWithString: "v\(VERSION)")
-        ver.font = .monospacedSystemFont(ofSize: 11, weight: .regular); ver.textColor = .tertiaryLabelColor
+        let ver = NSButton(title: "v\(VERSION)", target: self, action: #selector(versionClicked))
+        ver.isBordered = false; ver.toolTip = "Check for update"
+        ver.font = .monospacedSystemFont(ofSize: 11, weight: .regular); ver.contentTintColor = .tertiaryLabelColor
+        Updater.onStatus = { [weak ver] t in ver?.title = t.isEmpty ? "v\(VERSION)" : "\(t) \u{00B7} v\(VERSION)" }
         ver.setContentHuggingPriority(.required, for: .horizontal)
         ver.setContentCompressionResistancePriority(.required, for: .horizontal)
         let top = NSStackView(views: [head, ver]); top.orientation = .horizontal; top.alignment = .top
@@ -171,6 +173,8 @@ final class Panel: NSObject, NSWindowDelegate, NSTableViewDataSource, NSTableVie
         state.stringValue = (ax ? "READY" : "NEEDS ACCESS") + "  \u{00B7}  " + words.joined(separator: "  \u{00B7}  ")
         state.textColor = ax ? .systemGreen : .systemOrange
     }
+    @objc func versionClicked() { Updater.checkAtStart(delay: 0, manual: true) }
+
     func refreshLogin() {
         loginSwitch.state = Login.wanted ? .on : .off
         loginWords.stringValue = Login.words
